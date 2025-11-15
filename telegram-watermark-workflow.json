@@ -1,0 +1,466 @@
+{
+  "name": "Telegram Video Watermark Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {
+          "download": true
+        }
+      },
+      "id": "telegram-trigger-001",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        340
+      ],
+      "webhookId": "telegram-watermark-hook",
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram_credentials",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-file-check",
+              "leftValue": "={{ $json.message && ($json.message.document || $json.message.photo || $json.message.video) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-has-file-001",
+      "name": "Has File Attachment?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        460,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "chatid-assign",
+              "name": "chatId",
+              "value": "={{ $json.message.chat.id }}",
+              "type": "number"
+            },
+            {
+              "id": "video-path-assign",
+              "name": "videoPath",
+              "value": "=/tmp/telegram_video_{{ $json.message.chat.id }}.mp4",
+              "type": "string"
+            },
+            {
+              "id": "watermark-path-assign",
+              "name": "watermarkPath",
+              "value": "=/tmp/telegram_watermark_{{ $json.message.chat.id }}.png",
+              "type": "string"
+            },
+            {
+              "id": "output-path-assign",
+              "name": "outputPath",
+              "value": "=/tmp/telegram_output_{{ $json.message.chat.id }}.mp4",
+              "type": "string"
+            },
+            {
+              "id": "is-video-assign",
+              "name": "isVideo",
+              "value": "={{ $json.message.video !== undefined }}",
+              "type": "boolean"
+            },
+            {
+              "id": "is-photo-assign",
+              "name": "isPhoto",
+              "value": "={{ $json.message.photo !== undefined }}",
+              "type": "boolean"
+            },
+            {
+              "id": "is-document-assign",
+              "name": "isDocument",
+              "value": "={{ $json.message.document !== undefined }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-paths-001",
+      "name": "Set File Paths",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.3,
+      "position": [
+        680,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "is-video-check",
+              "leftValue": "={{ $json.isVideo }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-is-video-001",
+      "name": "Is Video File?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        900,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Save video file to disk\nconst fs = require('fs').promises;\n\nfor (const item of $input.all()) {\n  // Get video binary data\n  if (item.binary && item.binary.data) {\n    const videoBuffer = Buffer.from(item.binary.data.data, 'base64');\n    const videoPath = item.json.videoPath;\n    \n    // Write video to temp file\n    await fs.writeFile(videoPath, videoBuffer);\n    \n    item.json.fileSaved = true;\n    item.json.savedPath = videoPath;\n  }\n}\n\nreturn $input.all();"
+      },
+      "id": "code-save-video-001",
+      "name": "Save Video to Disk",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Save watermark/photo file to disk\nconst fs = require('fs').promises;\n\nfor (const item of $input.all()) {\n  // Get watermark binary data\n  if (item.binary && item.binary.data) {\n    const watermarkBuffer = Buffer.from(item.binary.data.data, 'base64');\n    const watermarkPath = item.json.watermarkPath;\n    \n    // Write watermark to temp file\n    await fs.writeFile(watermarkPath, watermarkBuffer);\n    \n    item.json.fileSaved = true;\n    item.json.savedPath = watermarkPath;\n  }\n}\n\nreturn $input.all();"
+      },
+      "id": "code-save-watermark-001",
+      "name": "Save Watermark to Disk",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "command": "=test -f \"{{ $json.videoPath }}\" && test -f \"{{ $json.watermarkPath }}\" && echo \"READY\" || echo \"WAITING\"",
+        "executeOnce": true
+      },
+      "id": "exec-check-files-001",
+      "name": "Check Both Files Present",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        1340,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "files-ready-check",
+              "leftValue": "={{ $json.stdout.trim() }}",
+              "rightValue": "READY",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-both-ready-001",
+      "name": "Both Files Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "command": "=ffmpeg -y -i \"{{ $json.videoPath }}\" -i \"{{ $json.watermarkPath }}\" -filter_complex \"overlay=10:10\" \"{{ $json.outputPath }}\"",
+        "executeOnce": true
+      },
+      "id": "exec-ffmpeg-001",
+      "name": "Apply Watermark (FFmpeg)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        1780,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "filePath": "={{ $json.outputPath }}",
+        "dataPropertyName": "data"
+      },
+      "id": "read-output-001",
+      "name": "Read Watermarked Video",
+      "type": "n8n-nodes-base.readBinaryFile",
+      "typeVersion": 1,
+      "position": [
+        2000,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendDocument",
+        "chatId": "={{ $json.chatId }}",
+        "binaryData": true,
+        "binaryPropertyName": "data",
+        "additionalFields": {
+          "caption": "Here is your watermarked video!",
+          "fileName": "watermarked_video.mp4"
+        }
+      },
+      "id": "telegram-send-doc-001",
+      "name": "Send Watermarked Video",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2220,
+        160
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram_credentials",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "command": "=rm -f \"{{ $json.videoPath }}\" \"{{ $json.watermarkPath }}\" \"{{ $json.outputPath }}\"",
+        "executeOnce": true
+      },
+      "id": "exec-cleanup-001",
+      "name": "Cleanup Temp Files",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        2440,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chatId }}",
+        "text": "File received! Please send the other file (video or watermark image) to continue.",
+        "additionalFields": {}
+      },
+      "id": "telegram-notify-001",
+      "name": "Notify User Waiting",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1780,
+        360
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram_credentials",
+          "name": "Telegram Bot API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Has File Attachment?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has File Attachment?": {
+      "main": [
+        [
+          {
+            "node": "Set File Paths",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set File Paths": {
+      "main": [
+        [
+          {
+            "node": "Is Video File?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Video File?": {
+      "main": [
+        [
+          {
+            "node": "Save Video to Disk",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Watermark to Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Video to Disk": {
+      "main": [
+        [
+          {
+            "node": "Check Both Files Present",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Watermark to Disk": {
+      "main": [
+        [
+          {
+            "node": "Check Both Files Present",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Both Files Present": {
+      "main": [
+        [
+          {
+            "node": "Both Files Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Both Files Ready?": {
+      "main": [
+        [
+          {
+            "node": "Apply Watermark (FFmpeg)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify User Waiting",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Watermark (FFmpeg)": {
+      "main": [
+        [
+          {
+            "node": "Read Watermarked Video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Watermarked Video": {
+      "main": [
+        [
+          {
+            "node": "Send Watermarked Video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Watermarked Video": {
+      "main": [
+        [
+          {
+            "node": "Cleanup Temp Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2025-11-15T00:00:00.000Z",
+  "versionId": "1.0.0"
+}
